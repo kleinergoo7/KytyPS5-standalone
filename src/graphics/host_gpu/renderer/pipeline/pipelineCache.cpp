@@ -18,6 +18,7 @@
 #include "graphics/shader/recompiler/ShaderRecompiler.h"
 #include "graphics/shader/recompiler/Tessellation.h"
 #include "graphics/shader/recompiler/ir/Serialize.h"
+#include "graphics/shader/shader.h"
 #include "graphics/shader/shaderCompiler.h"
 #include "kernel/memory.h"
 #include "loader/systemContent.h"
@@ -1042,4 +1043,17 @@ PipelineCache::Pipeline& PipelineCache::GetComputePipeline(const ShaderComputeIn
 
 	return pipeline;
 }
+// The test harnesses call the templated program lookup for input-info types that
+// only this translation unit defines.  Emit those instantiations so the symbol
+// is available to every consumer instead of only inside this file.
+template const ShaderModule* PipelineCache::GetProgram<ShaderVertexInputInfo>(
+    const ShaderParams& params, ShaderVertexInputInfo& input_info,
+    ShaderRecompiler::IR::PushData::Window& push_data);
+template const ShaderModule* PipelineCache::GetProgram<ShaderPixelInputInfo>(
+    const ShaderParams& params, ShaderPixelInputInfo& input_info,
+    ShaderRecompiler::IR::PushData::Window& push_data);
+template const ShaderModule* PipelineCache::GetProgram<ShaderComputeInputInfo>(
+    const ShaderParams& params, ShaderComputeInputInfo& input_info,
+    ShaderRecompiler::IR::PushData::Window& push_data);
+
 } // namespace Libs::Graphics

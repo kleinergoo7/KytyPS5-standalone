@@ -804,7 +804,7 @@ ImageInfo MakeTilingImage(Prospero::BufferFormat format, uint32_t width,
   info.guest_format = format;
   info.type =
       volume ? Prospero::ImageType::kColor3D : Prospero::ImageType::kColor2D;
-  info.extent = {width, height, volume ? depth : 1u};
+  info.extent = vk::Extent3D{width, height, volume ? depth : 1u};
   info.resources = {levels, volume ? 1u : depth};
   info.data.size = guest_size;
   info.tile_mode = tile;
@@ -2333,7 +2333,7 @@ public:
     create.flags = vk::ImageCreateFlagBits::eMutableFormat;
     create.imageType = vk::ImageType::e2D;
     create.format = vk::Format::eR8G8B8A8Unorm;
-    create.extent = {16, 8, 1};
+    create.extent = vk::Extent3D{16, 8, 1};
     create.mipLevels = 3;
     create.arrayLayers = 4;
     create.samples = vk::SampleCountFlagBits::e1;
@@ -2383,7 +2383,7 @@ public:
       create.flags = vk::ImageCreateFlagBits::e2DArrayCompatible;
       create.imageType = vk::ImageType::e3D;
       create.format = vk::Format::eR32Uint;
-      create.extent = {8, 4, 2};
+      create.extent = vk::Extent3D{8, 4, 2};
       create.mipLevels = 2;
       create.arrayLayers = 1;
       create.usage = vk::ImageUsageFlagBits::eTransferSrc |
@@ -2988,7 +2988,10 @@ public:
       auto &scheduler = context.GetCommandScheduler();
       // The guest writes `value` and a draw binds the range read-only: the copy's stream offset
       // and first word.
-      const auto bind = [&](uint32_t value, uint64_t bytes = range) {
+      // Defaults are computed inside the body: C++ forbids a lambda default
+      // argument that names a local, and newer compilers reject it.
+      const auto bind = [&](uint32_t value, std::optional<uint64_t> bytesArg = std::nullopt) {
+        const uint64_t bytes = bytesArg.value_or(range);
         std::fill_n(reinterpret_cast<uint32_t *>(base), range / sizeof(uint32_t), value);
         const auto [buffer, offset] = cache.ObtainBuffer(base, bytes, false);
         Require(name, "stream copy", buffer == &stream,
@@ -5191,7 +5194,7 @@ public:
     color_info.pixel_format = vk::Format::eR8G8B8A8Unorm;
     color_info.guest_format = Prospero::BufferFormat::k8_8_8_8UNorm;
     color_info.type = Prospero::ImageType::kColor2D;
-    color_info.extent = {8, 8, 1};
+    color_info.extent = vk::Extent3D{8, 8, 1};
     color_info.resources = {2, 2};
     color_info.pitch = 8;
     color_info.bytes_per_block = 4;
@@ -5279,7 +5282,7 @@ public:
     depth_info.pixel_format = vk::Format::eD32Sfloat;
     depth_info.guest_format = Prospero::BufferFormat::k32Float;
     depth_info.type = Prospero::ImageType::kColor2D;
-    depth_info.extent = {8, 8, 1};
+    depth_info.extent = vk::Extent3D{8, 8, 1};
     depth_info.resources = {1, 2};
     depth_info.pitch = 8;
     depth_info.bytes_per_block = 4;
@@ -5310,7 +5313,7 @@ public:
     depth_array_info.layer_count = 2;
     const auto depth_array = depth.FindView(depth_array_info);
     auto depth_attachment_info = depth_array_info;
-    depth_attachment_info.mapping = {};
+    depth_attachment_info.mapping = vk::ComponentMapping{};
     depth_attachment_info.usage =
         vk::ImageUsageFlagBits::eDepthStencilAttachment;
     const auto depth_attachment = depth.FindView(depth_attachment_info);
@@ -5334,7 +5337,7 @@ public:
     auto combined_info = depth_only_info;
     combined_info.aspect =
         vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil;
-    combined_info.mapping = {};
+    combined_info.mapping = vk::ComponentMapping{};
     combined_info.usage = vk::ImageUsageFlagBits::eDepthStencilAttachment;
     const auto combined = depth_stencil.FindView(combined_info);
     Require(name, "depth/stencil aspects",
@@ -5359,7 +5362,7 @@ public:
 
     auto volume_info = color_info;
     volume_info.type = Prospero::ImageType::kColor3D;
-    volume_info.extent = {8, 8, 4};
+    volume_info.extent = vk::Extent3D{8, 8, 4};
     volume_info.resources = {2, 1};
     Libs::Graphics::Image volume(m_runtime_context, scheduler, volume_info);
     auto slice_info = sampled;
@@ -6531,8 +6534,11 @@ public:
       auto unfiltered = sampled;
       unfiltered.unfiltered_access_only = true;
       IR::ImageHeapView view{};
-      const auto acquire = [&](const IR::ImageResource &root, uint64_t address = table,
-                               uint64_t count = table_size / 32u) {
+      const auto acquire = [&](const IR::ImageResource &root,
+                               std::optional<uint64_t> addressArg = std::nullopt,
+                               std::optional<uint64_t> countArg = std::nullopt) {
+        const uint64_t address = addressArg.value_or(table);
+        const uint64_t count = countArg.value_or(table_size / 32u);
         return heap.Acquire({address, table_size, 32u, 0u, count, &root}, view);
       };
       const auto draw = [&] {
@@ -7554,7 +7560,7 @@ public:
     constexpr std::array<uint64_t, 5> probes{0, page, ring_size - 4u, ring_size, size - 4u};
     std::array<vk::BufferCopy, probes.size()> copies{};
     for (u32 index = 0; index < probes.size(); ++index)
-      copies[index] = {large.second + probes[index], (index + 1u) * sizeof(u32), sizeof(u32)};
+      copies[index] = vk::BufferCopy{large.second + probes[index], (index + 1u) * sizeof(u32), sizeof(u32)};
     scheduler.Current().Handle().copyBuffer(large.first->Handle(), readback.buffer,
                                             copies.size(), copies.data());
     // A compute consumer requires the same storage-buffer capability as the detiler.
@@ -7713,7 +7719,7 @@ public:
       const auto MakeOwnershipInfo = [](uint64_t address, uint64_t size) {
         ImageInfo info{};
         info.data = {address, size};
-        info.extent = {1, 1, 1};
+        info.extent = vk::Extent3D{1, 1, 1};
         info.resources = {1, 1};
         info.samples = 1;
         return info;
@@ -7834,7 +7840,7 @@ public:
                                   sizeof(resource_replacement_data)};
       underspecified.info.pixel_format = vk::Format::eR32Uint;
       underspecified.info.guest_format = Prospero::BufferFormat::k32UInt;
-      underspecified.info.extent = {2, 1, 1};
+      underspecified.info.extent = vk::Extent3D{2, 1, 1};
       underspecified.info.resources = {1, 1};
       underspecified.info.pitch = 2;
       underspecified.info.mip_layout[0] = {0, 8, 2, 1};
@@ -7893,7 +7899,7 @@ public:
 
       ImageInfo chain = sampled.info;
       chain.data = {0x2394c1000, 0x384000};
-      chain.extent = {64, 64, 1};
+      chain.extent = vk::Extent3D{64, 64, 1};
       chain.resources = {7, 150};
       chain.pitch = 64;
       chain.tile_mode = Prospero::TileMode::kStandard4KB;
@@ -7956,7 +7962,7 @@ public:
       narrow_target.info.pixel_format = vk::Format::eR16G16B16A16Sfloat;
       narrow_target.info.guest_format =
           Prospero::BufferFormat::k16_16_16_16Float;
-      narrow_target.info.extent = {1, 1, 1};
+      narrow_target.info.extent = vk::Extent3D{1, 1, 1};
       narrow_target.info.pitch = 128;
       narrow_target.info.bytes_per_block = 8;
       narrow_target.info.tile_mode = Prospero::TileMode::kRenderTarget;
@@ -8056,7 +8062,7 @@ public:
         desc.info.data = {base + mip_layout_offset, surface.total_size};
         desc.info.pixel_format = vk::Format::eBc3SrgbBlock;
         desc.info.guest_format = Prospero::BufferFormat::kBc3Srgb;
-        desc.info.extent = {width, 64, 1};
+        desc.info.extent = vk::Extent3D{width, 64, 1};
         desc.info.resources = {levels, 1};
         desc.info.pitch = 64;
         desc.info.bytes_per_block = 16;
@@ -8075,8 +8081,8 @@ public:
           vk::BufferImageCopy copy{};
           copy.bufferOffset = expected.size() * sizeof(u32);
           copy.imageSubresource = {vk::ImageAspectFlagBits::eColor, level, 0, 1};
-          copy.imageExtent = {std::max(width >> level, 1u),
-                              std::max(64u >> level, 1u), 1};
+          copy.imageExtent = vk::Extent3D{std::max(width >> level, 1u),
+                                         std::max(64u >> level, 1u), 1};
           copies.push_back(copy);
           for (uint32_t y = 0; y < (copy.imageExtent.height + 3u) / 4u; y++) {
             for (uint32_t x = 0; x < (copy.imageExtent.width + 3u) / 4u; x++) {
@@ -8176,8 +8182,8 @@ public:
         vk::BufferImageCopy copy{};
         copy.bufferOffset = bc5_expected.size() * sizeof(u32);
         copy.imageSubresource = {vk::ImageAspectFlagBits::eColor, level, 0, 1};
-        copy.imageExtent = {std::min(1024u >> level, 4u),
-                            std::min(1024u >> level, 4u), 1};
+        copy.imageExtent = vk::Extent3D{std::min(1024u >> level, 4u),
+                                       std::min(1024u >> level, 4u), 1};
         bc5_probes.push_back(copy);
         const auto word = (layout.offset + offset) / sizeof(u32);
         bc5_expected.insert(bc5_expected.end(), bc5_guest.begin() + word,
@@ -8415,7 +8421,7 @@ public:
       texture_cache.MarkGpuWritten(array_image);
       auto volume_desc = array_desc;
       volume_desc.info.type = Prospero::ImageType::kColor3D;
-      volume_desc.info.extent = {1, 1, 2};
+      volume_desc.info.extent = vk::Extent3D{1, 1, 2};
       volume_desc.info.resources.layers = 1;
       volume_desc.info.UpdateSize();
       volume_desc.view_info.type = vk::ImageViewType::e3D;
@@ -8589,7 +8595,7 @@ public:
       vk::BufferImageCopy raw_d16_rg8_copy{};
       raw_d16_rg8_copy.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0,
                                            0, 1};
-      raw_d16_rg8_copy.imageExtent = {2, 1, 1};
+      raw_d16_rg8_copy.imageExtent = vk::Extent3D{2, 1, 1};
       scheduler.Current().Handle().copyImageToBuffer(
           raw_d16_rg8_native.backing.image,
           vk::ImageLayout::eTransferSrcOptimal, raw_d16_rg8_readback.buffer, 1,
@@ -8686,7 +8692,7 @@ public:
       layered_raw_d16_copy.bufferRowLength = 2;
       layered_raw_d16_copy.imageSubresource = {vk::ImageAspectFlagBits::eColor,
                                                0, 0, 6};
-      layered_raw_d16_copy.imageExtent = {2, 1, 1};
+      layered_raw_d16_copy.imageExtent = vk::Extent3D{2, 1, 1};
       scheduler.Current().Handle().copyImageToBuffer(
           reacquired_layered_raw_d16_native.backing.image,
           vk::ImageLayout::eTransferSrcOptimal, layered_raw_d16_readback.buffer,
@@ -8840,7 +8846,7 @@ public:
           std::vector<u32>(htile_layers));
       vk::BufferImageCopy htile_copy{};
       htile_copy.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, htile_layers};
-      htile_copy.imageExtent = {1, 1, 1};
+      htile_copy.imageExtent = vk::Extent3D{1, 1, 1};
       texture_cache.GetImage(htile_storage_image).Download(
           std::span<const vk::BufferImageCopy>(&htile_copy, 1), htile_readback.buffer,
           0, htile_readback.size);
@@ -8954,7 +8960,7 @@ public:
         copies[0].imageSubresource = {vk::ImageAspectFlagBits::eDepth, 0, 0, 6};
         copies[1].bufferOffset = 24 * sizeof(float);
         copies[1].imageSubresource = {vk::ImageAspectFlagBits::eStencil, 0, 0, 6};
-        for (auto &copy : copies) copy.imageExtent = {4, 1, 1};
+        for (auto &copy : copies) copy.imageExtent = vk::Extent3D{4, 1, 1};
         texture_cache.GetImage(layered_stencil_id).Download(
             copies, readback.buffer, 0, readback.size);
         HostReadBarrier(readback.buffer, readback.size,
@@ -8998,7 +9004,7 @@ public:
               "source/destination states");
 
       auto wide_volume_info = native_volume_info;
-      wide_volume_info.extent = {85, 5, 5};
+      wide_volume_info.extent = vk::Extent3D{85, 5, 5};
       wide_volume_info.pitch = 85;
       auto narrow_volume_info = wide_volume_info;
       narrow_volume_info.extent.width = 20;
@@ -9046,7 +9052,7 @@ public:
       resolve_source_info.pixel_format = vk::Format::eR8G8B8A8Unorm;
       resolve_source_info.guest_format = Prospero::BufferFormat::k8_8_8_8UNorm;
       resolve_source_info.type = Prospero::ImageType::kColor2D;
-      resolve_source_info.extent = {4, 4, 1};
+      resolve_source_info.extent = vk::Extent3D{4, 4, 1};
       resolve_source_info.resources = {1, 1};
       resolve_source_info.pitch = 4;
       resolve_source_info.bytes_per_block = 4;
@@ -9441,8 +9447,8 @@ public:
             vk::BufferImageCopy copy{};
             copy.bufferOffset = expected.size() * sizeof(uint32_t);
             copy.imageSubresource = {vk::ImageAspectFlagBits::eColor, level, layer, 1};
-            copy.imageExtent = {std::min(width >> level, 4u),
-                                std::min(width >> level, 4u), 1};
+            copy.imageExtent = vk::Extent3D{std::min(width >> level, 4u),
+                                           std::min(width >> level, 4u), 1};
             probes.push_back(copy);
             expected.insert(expected.end(), block_bytes / sizeof(uint32_t),
                 layer == 1 ? UINT32_MAX
@@ -9593,7 +9599,7 @@ public:
       exact_float_copy.imageSubresource.aspectMask =
           vk::ImageAspectFlagBits::eColor;
       exact_float_copy.imageSubresource.layerCount = 1;
-      exact_float_copy.imageExtent = {1, 1, 1};
+      exact_float_copy.imageExtent = vk::Extent3D{1, 1, 1};
       command.Handle().copyImageToBuffer(exact_float_native.backing.image,
                                          vk::ImageLayout::eTransferSrcOptimal,
                                          exact_buffer_readback.buffer, 1,
@@ -9667,7 +9673,7 @@ public:
             vk::BufferImageCopy copy{};
             copy.bufferOffset = stencil_copies.size() * 0x800;
             copy.imageSubresource = {aspect, mip, layer, 1};
-            copy.imageExtent = {13u >> mip, 11u >> mip, 1};
+            copy.imageExtent = vk::Extent3D{13u >> mip, 11u >> mip, 1};
             stencil_copies.push_back(copy);
           }
         }
@@ -9908,7 +9914,7 @@ public:
           name, 2 * sizeof(uint32_t), vk::BufferUsageFlagBits::eTransferDst, {0, 0});
       vk::BufferImageCopy fault_copy{};
       fault_copy.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1};
-      fault_copy.imageExtent = {1, 1, 1};
+      fault_copy.imageExtent = vk::Extent3D{1, 1, 1};
       for (const auto id : {fault_a_image, fault_b_image}) {
         texture_cache.GetImage(id).Download(
             {&fault_copy, 1}, fault_readback.buffer, fault_copy.bufferOffset,
@@ -10525,7 +10531,7 @@ public:
       mixed_source_copy.imageSubresource.aspectMask =
           vk::ImageAspectFlagBits::eColor;
       mixed_source_copy.imageSubresource.layerCount = 1;
-      mixed_source_copy.imageExtent = {mixed_source_width, 1, 1};
+      mixed_source_copy.imageExtent = vk::Extent3D{mixed_source_width, 1, 1};
       command.Handle().copyImageToBuffer(mixed_source_native.backing.image,
                                          vk::ImageLayout::eTransferSrcOptimal,
                                          mixed_source_readback.buffer, 1,
@@ -10612,7 +10618,7 @@ public:
       bridged_source_copy.imageSubresource.aspectMask =
           vk::ImageAspectFlagBits::eColor;
       bridged_source_copy.imageSubresource.layerCount = 1;
-      bridged_source_copy.imageExtent = {bridged_source_width, 1, 1};
+      bridged_source_copy.imageExtent = vk::Extent3D{bridged_source_width, 1, 1};
       scheduler.Current().Handle().copyImageToBuffer(
           bridged_source_native.backing.image,
           vk::ImageLayout::eTransferSrcOptimal, bridged_source_readback.buffer,
@@ -10666,7 +10672,7 @@ public:
       vk::BufferImageCopy bgra16_copy{};
       bgra16_copy.imageSubresource.aspectMask = vk::ImageAspectFlagBits::eColor;
       bgra16_copy.imageSubresource.layerCount = 1;
-      bgra16_copy.imageExtent = {1, 1, 1};
+      bgra16_copy.imageExtent = vk::Extent3D{1, 1, 1};
       command.Handle().copyImageToBuffer(
           bgra16_native.backing.image, vk::ImageLayout::eTransferSrcOptimal,
           bgra16_readback.buffer, 1, &bgra16_copy);
@@ -10683,7 +10689,7 @@ public:
                                    command.Handle());
       vk::BufferImageCopy layered_copy{};
       layered_copy.imageSubresource = {vk::ImageAspectFlagBits::eDepth, 0, 0, 2};
-      layered_copy.imageExtent = {2, 2, 1};
+      layered_copy.imageExtent = vk::Extent3D{2, 2, 1};
       command.Handle().copyImageToBuffer(
           layered_depth_native.backing.image,
           vk::ImageLayout::eTransferSrcOptimal, layered_readback.buffer,
@@ -12079,7 +12085,7 @@ public:
       desc.info.pixel_format = vk::Format::eR16G16B16A16Sfloat;
       desc.info.guest_format = format;
       desc.info.type = Prospero::ImageType::kColor2D;
-      desc.info.extent = {1, 1, 1};
+      desc.info.extent = vk::Extent3D{1, 1, 1};
       desc.info.resources = {1, 1};
       desc.info.pitch = pitch;
       desc.info.bytes_per_block = 8;
@@ -15031,7 +15037,7 @@ public:
         metadata_alias.info.data = {dcc_address - 0x1000, 0x4000};
         metadata_alias.info.pixel_format = vk::Format::eR32Uint;
         metadata_alias.info.guest_format = Prospero::BufferFormat::k32UInt;
-        metadata_alias.info.extent = {4096, 1, 1};
+        metadata_alias.info.extent = vk::Extent3D{4096, 1, 1};
         metadata_alias.info.pitch = 4096;
         metadata_alias.info.bytes_per_block = sizeof(uint32_t);
         metadata_alias.info.UpdateSize();
@@ -15086,7 +15092,7 @@ public:
         previous_depth.info.pixel_format = vk::Format::eD32Sfloat;
         previous_depth.info.guest_format = Prospero::BufferFormat::k32Float;
         previous_depth.info.type = Prospero::ImageType::kColor2D;
-        previous_depth.info.extent = {128, 128, 1};
+        previous_depth.info.extent = vk::Extent3D{128, 128, 1};
         previous_depth.info.resources = {1, 1};
         previous_depth.info.pitch = 128;
         previous_depth.info.bytes_per_block = 4;
@@ -15154,7 +15160,7 @@ public:
           volume.type = BindingType::Texture;
           volume.info.data = {base + 0x400000, 0};
           volume.info.type = Prospero::ImageType::kColor3D;
-          volume.info.extent = {128, 64, 4};
+          volume.info.extent = vk::Extent3D{128, 64, 4};
           volume.info.resources = {2, 1};
           volume.info.UpdateSize();
           volume.info.metadata.range = {volume_dcc, 0x8000};
@@ -15230,7 +15236,7 @@ public:
       depth.info.pixel_format = vk::Format::eD16Unorm;
       depth.info.guest_format = Prospero::BufferFormat::k16UNorm;
       depth.info.type = Prospero::ImageType::kColor2D;
-      depth.info.extent = {256, 128, 1};
+      depth.info.extent = vk::Extent3D{256, 128, 1};
       depth.info.resources = {1, 1};
       depth.info.pitch = 256;
       depth.info.bytes_per_block = 2;
@@ -15857,7 +15863,7 @@ public:
         clear(format.alias_clear);
         auto alias_desc = binding.desc;
         alias_desc.info.guest_format = format.alias_format;
-        alias_desc.view_info.mapping = {};
+        alias_desc.view_info.mapping = vk::ComponentMapping{};
         Require(name, "same-format transform compatibility",
                 !alias_desc.info.IsCompatible(binding.desc.info),
                 "equal Vulkan formats hid incompatible guest color transforms");
@@ -16261,7 +16267,7 @@ public:
       for (u32 mip = 0; mip < 2u; ++mip) {
         copies[mip].bufferOffset = mip == 0u ? 0u : 16u * sizeof(u32);
         copies[mip].imageSubresource = {vk::ImageAspectFlagBits::eDepth, mip, 0, 1};
-        copies[mip].imageExtent = {4u >> mip, 4u >> mip, 1u};
+        copies[mip].imageExtent = vk::Extent3D{4u >> mip, 4u >> mip, 1u};
       }
       scheduler.Current().Handle().copyBufferToImage(staging.buffer, image.backing.image,
           vk::ImageLayout::eTransferDstOptimal, copies.size(), copies.data());
@@ -17401,7 +17407,7 @@ public:
           vk::BufferImageCopy copy{};
           copy.bufferOffset = i * sizeof(u32);
           copy.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1};
-          copy.imageExtent = {1, 1, 1};
+          copy.imageExtent = vk::Extent3D{1, 1, 1};
           scheduler.Current().Handle().copyImageToBuffer(image.backing.image,
               vk::ImageLayout::eTransferSrcOptimal, output.buffer, 1, &copy);
         }
@@ -18315,7 +18321,7 @@ public:
       split_desc.info.pixel_format = vk::Format::eR32Uint;
       split_desc.info.guest_format = Prospero::BufferFormat::k32UInt;
       split_desc.info.type = Prospero::ImageType::kColor2D;
-      split_desc.info.extent = {2, 1, 1};
+      split_desc.info.extent = vk::Extent3D{2, 1, 1};
       split_desc.info.resources = {2, 1};
       split_desc.info.pitch = 2;
       split_desc.info.bytes_per_block = 4;
@@ -19835,7 +19841,7 @@ public:
       depth.info.pixel_format = vk::Format::eD32SfloatS8Uint;
       depth.info.guest_format = Prospero::BufferFormat::k32Float;
       depth.info.type = Prospero::ImageType::kColor2D;
-      depth.info.extent = {1, 1, 1};
+      depth.info.extent = vk::Extent3D{1, 1, 1};
       depth.info.resources = {1, 1};
       depth.info.pitch = 1;
       depth.info.bytes_per_block = 4;
@@ -20215,7 +20221,7 @@ public:
         auto plane_depth = depth;
         plane_depth.info.data = {base + 0x900000, plane_size};
         plane_depth.info.stencil = {plane_address, plane_size};
-        plane_depth.info.extent = {3, 2, 1};
+        plane_depth.info.extent = vk::Extent3D{3, 2, 1};
         plane_depth.info.pitch = TileGetRenderTargetPitch(3, sizeof(uint32_t));
         plane_depth.info.tile_mode = Prospero::TileMode::kDepth;
         plane_depth.info.UpdateSize();
@@ -20872,7 +20878,7 @@ public:
       const auto bytes = uint64_t{test.compute_info.lds_size_dwords} * sizeof(u32) *
           test.dispatch_x * test.dispatch_y * test.dispatch_z;
       shared_buffer = CreateHostBuffer(test.name, bytes, vk::BufferUsageFlagBits::eStorageBuffer, {});
-      shared_info = {shared_buffer.buffer, 0, shared_buffer.size};
+      shared_info = vk::DescriptorBufferInfo{shared_buffer.buffer, 0, shared_buffer.size};
       vk::WriteDescriptorSet write{};
       write.dstSet = descriptor_set;
       write.dstBinding = Native(Kind::SharedMemory);
@@ -20888,9 +20894,9 @@ public:
             "BDA page table and fault buffer must be bound together");
     if (uses_bda) {
       EnsureBdaBuffers(test.name);
-      bda_pagetable_info = {m_bda_pagetable_buffer.buffer, 0,
-                            m_bda_pagetable_buffer.size};
-      fault_buffer_info = {m_fault_buffer.buffer, 0, m_fault_buffer.size};
+      bda_pagetable_info = vk::DescriptorBufferInfo{m_bda_pagetable_buffer.buffer, 0,
+                                                   m_bda_pagetable_buffer.size};
+      fault_buffer_info = vk::DescriptorBufferInfo{m_fault_buffer.buffer, 0, m_fault_buffer.size};
       const std::array special_buffers{
           std::pair{Kind::BdaPagetable, &bda_pagetable_info},
           std::pair{Kind::FaultBuffer, &fault_buffer_info},
@@ -20946,7 +20952,7 @@ public:
       flattened_buffer =
           CreateStorageBuffer(test.name, compiled.resources.flattened_srt,
                               compiled.resources.flattened_srt.size());
-      flattened_info = {flattened_buffer.buffer, 0, flattened_buffer.size};
+      flattened_info = vk::DescriptorBufferInfo{flattened_buffer.buffer, 0, flattened_buffer.size};
       vk::WriteDescriptorSet write{};
       write.sType = vk::StructureType::eWriteDescriptorSet;
       write.dstSet = descriptor_set;
@@ -20959,7 +20965,7 @@ public:
     if (Count(Kind::ShaderData) != 0) {
       user_data_buffer =
           CreateStorageBuffer(test.name, shader_data, shader_data.size());
-      user_data_info = {user_data_buffer.buffer, 0, user_data_buffer.size};
+      user_data_info = vk::DescriptorBufferInfo{user_data_buffer.buffer, 0, user_data_buffer.size};
       vk::WriteDescriptorSet write{};
       write.sType = vk::StructureType::eWriteDescriptorSet;
       write.dstSet = descriptor_set;
@@ -20972,7 +20978,7 @@ public:
     if (Count(Kind::Gds) != 0) {
       Require(test.name, "dispatch", gds_buffer != nullptr,
               "GDS descriptor requested but no GDS buffer was provided");
-      gds_info = {gds_buffer->buffer, 0, gds_buffer->size};
+      gds_info = vk::DescriptorBufferInfo{gds_buffer->buffer, 0, gds_buffer->size};
       vk::WriteDescriptorSet write{};
       write.sType = vk::StructureType::eWriteDescriptorSet;
       write.dstSet = descriptor_set;
@@ -21275,7 +21281,7 @@ public:
       depth.desc.info.data = {depth_address, 256 * extent};
       depth.desc.info.pixel_format = vk::Format::eD32Sfloat;
       depth.desc.info.guest_format = Prospero::BufferFormat::k32Float;
-      depth.desc.info.extent = {extent, extent, 1};
+      depth.desc.info.extent = vk::Extent3D{extent, extent, 1};
       depth.desc.info.pitch = 64;
       depth.desc.info.bytes_per_block = 4;
       depth.desc.info.tile_mode = Prospero::TileMode::kLinear;
@@ -21359,7 +21365,7 @@ public:
     color.desc.info.tiling.block.bytes_per_element = 16;
     color.desc.info.pixel_format = vk::Format::eR32G32B32A32Sfloat;
     color.desc.info.guest_format = Prospero::BufferFormat::k32_32_32_32Float;
-    color.desc.info.extent = {extent, extent, 1};
+    color.desc.info.extent = vk::Extent3D{extent, extent, 1};
     color.desc.info.pitch = extent;
     color.desc.info.bytes_per_block = 16;
     color.desc.view_info.format = color.desc.info.pixel_format;
@@ -23130,7 +23136,7 @@ public:
     vk::DescriptorSetLayout descriptor_layout = nullptr;
     if (uses_gds) {
       gds_buffer = CreateStorageBuffer(test.name, test.gds_initial, test.gds_initial.size());
-      gds_info = {gds_buffer.buffer, 0, gds_buffer.size};
+      gds_info = vk::DescriptorBufferInfo{gds_buffer.buffer, 0, gds_buffer.size};
       const vk::DescriptorSetLayoutBinding binding{
           ShaderRecompiler::IR::NativeBinding(ShaderType::Pixel, Kind::Gds),
           vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment};
@@ -23287,7 +23293,7 @@ public:
     }
     vk::RenderingInfo rendering{};
     rendering.sType = vk::StructureType::eRenderingInfo;
-    rendering.renderArea.extent = {test.width, 1};
+    rendering.renderArea.extent = vk::Extent2D{test.width, 1};
     rendering.layerCount = test.layers;
     rendering.colorAttachmentCount = color_blend.attachmentCount;
     rendering.pColorAttachments = colors.data();
@@ -23753,7 +23759,7 @@ public:
                                 u32 height, u32 depth, u32 pitch,
                                 uint64_t guest_size) {
       ImageInfo info{};
-      info.extent = {width, height, block.block_depth > 1 ? depth : 1u};
+      info.extent = vk::Extent3D{width, height, block.block_depth > 1 ? depth : 1u};
       info.type = block.block_depth > 1 ? Prospero::ImageType::kColor3D
                                         : Prospero::ImageType::kColor2D;
       info.resources = {1, block.block_depth > 1 ? 1u : depth};
@@ -52499,7 +52505,7 @@ void CheckRenderTargetFormatContract() {
     volume_info.pixel_format = vk::Format::eR8G8B8A8Unorm;
     volume_info.guest_format = Prospero::BufferFormat::k8_8_8_8UNorm;
     volume_info.type = Prospero::ImageType::kColor3D;
-    volume_info.extent = {8, 8, 4};
+    volume_info.extent = vk::Extent3D{8, 8, 4};
     volume_info.resources = {2, 1};
     volume_info.pitch = 8;
     volume_info.bytes_per_block = 4;
@@ -52848,7 +52854,7 @@ void CheckImageTransitionState(RenderContext &renderer) {
     info.pixel_format = format;
     info.guest_format = Prospero::BufferFormat::k8UNorm;
     info.type = Prospero::ImageType::kColor2D;
-    info.extent = {4, 4, 1};
+    info.extent = vk::Extent3D{4, 4, 1};
     info.resources = {levels, layers};
     info.pitch = 4;
     info.bytes_per_block = 1;
@@ -53060,7 +53066,7 @@ void CheckImageTransitionState(RenderContext &renderer) {
           "mixed shader/transfer access omitted a required pipeline stage");
 
   auto source_info = depth_info;
-  source_info.extent = {2, 2, 1};
+  source_info.extent = vk::Extent3D{2, 2, 1};
   source_info.pitch = 2;
   source_info.stencil = {0x1000, 4};
   auto destination_info = depth_info;
@@ -53084,11 +53090,11 @@ void CheckImageTransitionState(RenderContext &renderer) {
   source_copies[0].bufferOffset = upload_offset;
   source_copies[0].imageSubresource = {vk::ImageAspectFlagBits::eDepth, 0, 0,
                                        1};
-  source_copies[0].imageExtent = {2, 2, 1};
+  source_copies[0].imageExtent = vk::Extent3D{2, 2, 1};
   source_copies[1].bufferOffset = upload_offset + 64;
   source_copies[1].imageSubresource = {vk::ImageAspectFlagBits::eStencil, 0, 0,
                                        1};
-  source_copies[1].imageExtent = {2, 2, 1};
+  source_copies[1].imageExtent = vk::Extent3D{2, 2, 1};
   // Transfers end in the transfer-write state that readers transition from.
   const auto RequireTransferWritten = [&](const Image &target,
                                           const char *stage) {
@@ -53118,7 +53124,7 @@ void CheckImageTransitionState(RenderContext &renderer) {
                        128);
 
   auto buffered_info = MakeInfo(vk::Format::eR8Unorm, 1, 1);
-  buffered_info.extent = {8, 4, 1};
+  buffered_info.extent = vk::Extent3D{8, 4, 1};
   buffered_info.pitch = 8;
   buffered_info.mip_layout[0] = {0, 32, 8, 4};
   Image buffered_source(context, scheduler, buffered_info);
